@@ -32,6 +32,8 @@ class ScatteredCampSlot:
     diversity_bonus_applied: float
     violated_scatter_window: bool
     config_hash: str
+    age_tier_distance: int = 0
+    age_guard_applied: bool = False
 
     def to_dict(self) -> dict[str, Any]:
         prof = self.camp.estimated.profile
@@ -52,6 +54,8 @@ class ScatteredCampSlot:
             "scatter_penalty_applied": self.scatter_penalty_applied,
             "diversity_bonus_applied": self.diversity_bonus_applied,
             "violated_scatter_window": self.violated_scatter_window,
+            "age_tier_distance": self.age_tier_distance,
+            "age_guard_applied": self.age_guard_applied,
             "ood_rejected": self.camp.estimated.ood_rejected,
             "config_hash": self.config_hash,
         }

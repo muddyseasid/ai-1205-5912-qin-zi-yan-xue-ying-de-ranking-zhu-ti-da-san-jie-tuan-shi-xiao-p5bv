@@ -65,6 +65,17 @@ def compute_age_match_score(child_age: int, camp_age_band: str) -> float:
     return max(0.0, 1.0 - 0.25 * float(gap))
 
 
+def compute_instructor_rating_score(instructor_rating: float) -> float:
+    """Normalize a 1.0-5.0 instructor rating into a bounded [0, 1] quality signal."""
+    try:
+        rating = float(instructor_rating)
+    except (TypeError, ValueError):
+        rating = 4.7
+    if not math.isfinite(rating):
+        rating = 4.7
+    return round(max(0.0, min(1.0, (rating - 1.0) / 4.0)), 6)
+
+
 def assess_ood_risk(
     profile: NormalizedCampProfile,
     session: ParentSessionContext,
@@ -97,6 +108,7 @@ def score_camp_candidates(
     session: ParentSessionContext,
     config: EstimatorConfig,
     max_ood_ratio: float = 0.65,
+    ood_baseline_hash: str = "",
 ) -> ParentClickEstimateBatch:
     """Score normalized camps with IPS debiasing, OOD guard, and temperature Softmax."""
     safe_temp = max(float(config.temperature), 1e-4)
@@ -109,6 +121,7 @@ def score_camp_candidates(
             circuit_tripped=False,
             degraded_mode=True,
             degraded_reason="empty_profile_batch",
+            ood_baseline_hash=ood_baseline_hash,
         )
 
     staged: list[dict[str, object]] = []
@@ -123,6 +136,7 @@ def score_camp_candidates(
         ips_weights.append(ips_w)
         age_score = compute_age_match_score(session.child_age, prof.age_band)
         subj_score = 1.0 if prof.subject_theme in session.preferred_subjects else 0.45
+        rating_score = compute_instructor_rating_score(prof.instructor_rating)
         district_bonus = 0.08 if session.district and session.district == prof.location_district else 0.0
         budget_ratio = prof.price_yuan / max(1.0, session.budget_yuan)
         budget_fit = 1.0 if budget_ratio <= 1.0 else max(0.1, 1.0 - 0.35 * (budget_ratio - 1.0))
@@ -134,6 +148,7 @@ def score_camp_candidates(
             config.ctr_weight * debiased_ctr
             + config.group_cvr_weight * debiased_cvr
             + 0.30 * prof.base_quality
+            + config.instructor_rating_weight * rating_score
             + 0.22 * age_score
             + 0.18 * subj_score
             + 0.12 * budget_fit
@@ -157,6 +172,7 @@ def score_camp_candidates(
                 "ips_w": ips_w,
                 "age_score": age_score,
                 "subj_score": subj_score,
+                "rating_score": rating_score,
                 "ood_z": ood_z,
                 "ood_rejected": ood_rejected,
                 "ood_reasons": ood_reasons,
@@ -193,6 +209,7 @@ def score_camp_candidates(
                 ood_rejected=ood_rejected,
                 ood_reasons=entry["ood_reasons"],  # type: ignore[arg-type]
                 estimator_score=round(final_est_score, 6),
+                instructor_rating_score=float(entry["rating_score"]),  # type: ignore[arg-type]
             )
         )
 
@@ -206,4 +223,5 @@ def score_camp_candidates(
         circuit_tripped=circuit_tripped,
         degraded_mode=circuit_tripped,
         degraded_reason="ood_ratio_circuit_tripped" if circuit_tripped else "",
+        ood_baseline_hash=ood_baseline_hash,
     )

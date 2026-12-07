@@ -307,8 +307,14 @@ def normalize_parent_session(
     raw_session: dict[str, Any] | None,
     default_now_ts: str = "2026-12-05T10:00:00Z",
     default_slate_size: int = 8,
+    custom_aliases: dict[str, str] | None = None,
 ) -> ParentSessionContext:
-    """Normalize a parent query session payload with safe defaults."""
+    """Normalize a parent query session payload with safe defaults.
+
+    ``custom_aliases`` is the same policy alias map used for camp
+    ``subject_theme`` normalization, ensuring fine ranking and quota planning
+    key on one identical canonical theme.
+    """
     data = raw_session if isinstance(raw_session, dict) else {}
     child_age, age_bad = coerce_int(data.get("child_age", 8), default=8, low=3)
     if age_bad or child_age < 3 or child_age > 18:
@@ -318,7 +324,7 @@ def normalize_parent_session(
     pref_subjects: list[str] = []
     if isinstance(raw_prefs, (list, tuple)):
         for sub in raw_prefs:
-            norm = normalize_subject(sub)
+            norm = normalize_subject(sub, custom_aliases=custom_aliases)
             if norm and norm not in pref_subjects:
                 pref_subjects.append(norm)
     budget_yuan, _ = coerce_finite_float(data.get("budget_yuan"), default=600.0, low=50.0, high=10000.0)

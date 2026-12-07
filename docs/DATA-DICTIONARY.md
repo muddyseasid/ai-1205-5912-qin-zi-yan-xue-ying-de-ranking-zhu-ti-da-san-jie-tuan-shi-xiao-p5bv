@@ -15,7 +15,7 @@
 | `cutoff_ts` / `cutoff_epoch` | `string` / `float` | ISO-8601 UTC / 秒 | 半开截团上限，满足 `now >= cutoff_epoch` 即截团剔除 |
 | `price_yuan` | `float` | 元（CNY） | 钳位于 `[1.0, 50000.0]`，超出参考分布将触发 OOD 校验 |
 | `location_district` | `string` | 行政区 | 用于与家长检索区域进行同城匹配加分 |
-| `instructor_rating` | `float` | `1.0 - 5.0` | 研学导师历史评分 |
+| `instructor_rating` | `float` | `1.0 - 5.0` | 研学导师历史评分；M2 以 `(rating-1)/4` 归一化后按 `estimator.instructor_rating_weight`（默认 0.10）融入精排效用，输出项字段 `instructor_rating_score` |
 | `base_quality` | `float` | `0.05 - 1.0` | 营地基础内容质量分 |
 | `historical_ctr` | `float` | `0.001 - 0.99` | 历史曝光点击率 |
 | `historical_group_cvr` | `float` | `0.001 - 0.99` | 历史点击后成团转化率 |
@@ -34,6 +34,16 @@
 | `budget_yuan` | `float` | 单次研学预算上限（元） |
 | `query_now_ts` | `string` | 请求判定基准时刻（ISO-8601 UTC），用于 `[open, cutoff)` 截团计算 |
 | `slate_size` | `int` | 本次需要输出的终排推荐槽位数量 |
+
+### 2.1 终排槽位新增诊断字段（M3 `ranked_slots[]`）
+
+| 字段名 | 类型 | 说明 |
+| :--- | :--- | :--- |
+| `age_tier_distance` | `int` | 营地 `age_band` 与会话 `preferred_age_band` 在 `4-6/7-9/10-12/13-15` 序上的档位差；`0` 表示同龄段 |
+| `age_guard_applied` | `bool` | 该槽位是否由适龄保护闸改选：名义最优为跨档营且其剔除年龄打散加分后的核心分低于同龄候选时，改选同龄候选 |
+| `diversity_bonus_applied` | `float` | 相邻槽位适龄段切换时记录的 `age_band_diversity_bonus`（仅诊断/微调，不能单独构成跨档反超同龄的理由） |
+
+M2 估计批次与 M4 截团批次另携带 `ood_baseline_hash`：由现行价格/质量基线（`configs/camp_rank_policies.json` 的 `price_bounds` / `quality_bounds` 均值与标准差）确定性指纹生成；规则更新导致指纹变化时，M4 提权缓存与 M3 打散缓存按新键重建，旧基线异常分自动作废。
 
 ## 3. SQLite WAL 持久化表结构
 

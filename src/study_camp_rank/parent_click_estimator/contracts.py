@@ -18,6 +18,7 @@ class EstimatorConfig:
     position_decay_gamma: float = 0.82
     ctr_weight: float = 0.48
     group_cvr_weight: float = 0.52
+    instructor_rating_weight: float = 0.10
     ood_z_threshold: float = 3.2
     ood_prior_score: float = 0.18
     price_mean_yuan: float = 468.0
@@ -48,6 +49,7 @@ class ParentClickEstimateItem:
     ood_rejected: bool
     ood_reasons: tuple[str, ...] = field(default_factory=tuple)
     estimator_score: float = 0.0
+    instructor_rating_score: float = 0.0
 
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)
@@ -66,6 +68,7 @@ class ParentClickEstimateBatch:
     circuit_tripped: bool
     degraded_mode: bool
     degraded_reason: str = ""
+    ood_baseline_hash: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -76,4 +79,5 @@ class ParentClickEstimateBatch:
             "circuit_tripped": self.circuit_tripped,
             "degraded_mode": self.degraded_mode,
             "degraded_reason": self.degraded_reason,
+            "ood_baseline_hash": self.ood_baseline_hash,
         }

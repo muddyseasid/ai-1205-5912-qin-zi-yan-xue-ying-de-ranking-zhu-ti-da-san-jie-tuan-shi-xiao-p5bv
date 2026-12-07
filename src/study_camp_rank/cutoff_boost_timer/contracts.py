@@ -74,6 +74,7 @@ class CutoffBoostBatch:
     cache_misses: int
     degraded_mode: bool = False
     degraded_reason: str = ""
+    ood_baseline_hash: str = ""
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -84,4 +85,5 @@ class CutoffBoostBatch:
             "cache_misses": self.cache_misses,
             "degraded_mode": self.degraded_mode,
             "degraded_reason": self.degraded_reason,
+            "ood_baseline_hash": self.ood_baseline_hash,
         }

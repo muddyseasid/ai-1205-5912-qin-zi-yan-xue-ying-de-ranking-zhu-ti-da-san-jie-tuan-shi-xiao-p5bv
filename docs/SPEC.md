@@ -9,12 +9,14 @@
 ## 2. 端到端重排流水线
 
 1. **M1 营地画像编码 (`camp_profile_encoder`)**：
-   - 将中文/英文主题别名映射至 `astronomy`、`intangible_heritage`、`natural_history`、`field_robotics`、`marine_ecology`。
+   - 将中文/英文主题别名映射至 `astronomy`、`intangible_heritage`、`natural_history`、`field_robotics`、`marine_ecology`。营地 `subject_theme` 与家长会话 `preferred_subjects` 必须使用同一份策略别名表（`configs/camp_rank_policies.json` 的 `subject_aliases` 叠加内置别名），保证 M2 精排主题亲和与 M5 配额权重按同一规范主题计算。
+   - 加载 `price_bounds` / `quality_bounds` 作为 M2 OOD 异常分的现行基线，并提供基线指纹；规则均值/标准差更新后指纹变化，旧基线算出的异常分及其下游缓存不得复用。
    - 校验 `camp_id` 非空且不重复、`remaining_seats >= 0`、`open_ts < cutoff_ts`；对 `NaN`/`Inf` 数值执行边界钳位。
    - 空输入返回 `is_empty=True, degraded_mode=True` 的空批次对象。
 2. **M2 家长点击与成团估计 (`parent_click_estimator`)**：
    - 使用截断逆倾向权重 `w_ips = 1 / max(p(pos), min_propensity_clip)` 消除历史曝光位置偏差。
-   - 结合家长子女年龄段匹配、预算匹配与主题偏好计算原始 logit，按 `ood_z_threshold` 检出 OOD 异常项并置为保守先验。
+   - 结合家长子女年龄段匹配、预算匹配、主题偏好与**导师评分**（`instructor_rating` 按 `(rating-1)/4` 归一化后以 `instructor_rating_weight` 融入效用）计算原始 logit，按 `ood_z_threshold` 检出 OOD 异常项并置为保守先验。
+   - 价格/质量 Z 分数始终使用 M1 下发的现行规则基线；批次携带 `ood_baseline_hash`，基线变更即令 M4/M3 缓存键失效。
    - 通过局部极值平移 Softmax 与温度系数 `temperature` 生成稳定概率分布。
    - 若批次 `ood_ratio > max_ood_ratio`，触发熔断标志并通知 M6 切换至保守策略。
 3. **M4 截团窗口与成团提权 (`cutoff_boost_timer`)**：
@@ -23,7 +25,8 @@
 4. **M5 主题槽位配额守恒 (`group_seat_conserver`)**：
    - 采用最大余额法按主题权重与供给数分配 `target_total = min(slate_size, eligible_count)` 个槽位，当单主题上限导致未满额时逐轮松弛上限至实际可用供给，确保总分配数严格守恒。
 5. **M3 学科主题打散 (`subject_scatter_guard`)**：
-   - 依据 `scatter_window` 滑动历史窗抑制同主题连续出现，优先选择未违反窗口约束的最高分主题候选，在适龄段切换时给予 `age_band_diversity_bonus`。
+   - 依据 `scatter_window` 滑动历史窗抑制同主题连续出现，优先选择未违反窗口约束的最高分主题候选，在适龄段切换时给予 `age_band_diversity_bonus`（仅作打散诊断与微调）。
+   - **适龄保护闸**：以会话目标适龄段计算档位距离（`4-6 / 7-9 / 10-12 / 13-15` 下标差，同龄为 0）。若当前名义最优候选为跨档营，而同一选择池中存在同龄候选且其剔除年龄打散加分后的核心分更高，则判定跨档营仅靠打散加分反超，改选同龄候选并在槽位记录 `age_guard_applied=true`；跨档营凭真实效用（IPS/CTR/CVR、质量、师资评分、截团提权）领先时仍可正常上位。配额守恒与主题窗口约束不变。
 6. **M7 审计档案与原子快照 (`camp_rank_archive`)**：
    - 校验终排结果携带的 `config_hash` 与当前激活策略一致后写入 SQLite WAL `camp_rank_archives` 表，并支持通过 `tempfile + os.replace` 原子导出 JSON 快照。
 7. **M6 策略版本库与哈希广播 (`camp_strategy_store`)**：

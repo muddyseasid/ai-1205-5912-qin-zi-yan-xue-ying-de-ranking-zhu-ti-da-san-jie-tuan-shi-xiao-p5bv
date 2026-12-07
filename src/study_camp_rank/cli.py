@@ -35,13 +35,17 @@ def resolve_project_root() -> Path:
 class CampRerankRuntime:
     """Wires M1..M7 services into a cohesive reranking and strategy control runtime."""
 
-    def __init__(self, db_path: str | Path | None = None) -> None:
+    def __init__(
+        self,
+        db_path: str | Path | None = None,
+        policies_path: str | Path | None = None,
+    ) -> None:
         root = resolve_project_root()
         defaults_path = root / "configs" / "camp_rank_defaults.json"
-        policies_path = root / "configs" / "camp_rank_policies.json"
+        self.policies_path = Path(policies_path) if policies_path else root / "configs" / "camp_rank_policies.json"
 
         self.db = CampWalDatabase(db_path=db_path)
-        self.encoder = CampProfileEncoderService(policy_path=policies_path)
+        self.encoder = CampProfileEncoderService(policy_path=self.policies_path)
         self.estimator = ParentClickEstimatorService()
         self.cutoff_timer = CutoffBoostTimerService()
         self.seat_conserver = GroupSeatConserverService()
@@ -54,7 +58,20 @@ class CampRerankRuntime:
             rank_archive=self.rank_archive,
             defaults_path=defaults_path,
         )
+        self._sync_policy_rules()
         self._sync_unsubscribed_modules()
+
+    def _sync_policy_rules(self) -> str:
+        """Reload M1 policy rules and apply the current price/quality OOD baseline.
+
+        The policy document is the single source of truth for Chinese theme
+        aliases and price/quality reference distributions. When the rules are
+        updated, the new baseline fingerprint flows into M2/M4/M3 cache keys so
+        anomaly scores computed under the old baseline are not reused.
+        """
+        self.encoder.load_policies(self.policies_path)
+        baseline = self.encoder.price_quality_baseline()
+        return self.estimator.apply_rule_baseline(baseline)
 
     def _sync_unsubscribed_modules(self) -> None:
         active = self.strategy_store.get_active_strategy()
@@ -72,6 +89,7 @@ class CampRerankRuntime:
         export_snapshot_path: str | Path | None = None,
     ) -> dict[str, Any]:
         """Execute full M1 -> M2 -> M4 -> M5 -> M3 -> M7 pipeline."""
+        self._sync_policy_rules()
         self._sync_unsubscribed_modules()
         session = self.encoder.encode_session(raw_session)
         encoded = self.encoder.encode_catalog(raw_camps)
@@ -85,7 +103,7 @@ class CampRerankRuntime:
 
         cutoff_batch = self.cutoff_timer.evaluate_batch(estimated, session)
         quota_plan = self.seat_conserver.plan_quotas(cutoff_batch, session)
-        scattered = self.scatter_guard.rerank(cutoff_batch, quota_plan)
+        scattered = self.scatter_guard.rerank(cutoff_batch, quota_plan, session=session)
         archive_entry = self.rank_archive.archive_rerank(
             session=session,
             cutoff_batch=cutoff_batch,
@@ -116,6 +134,8 @@ class CampRerankRuntime:
             "quota_plan": quota_plan.to_dict(),
             "scatter_window_used": scattered.scatter_window_used,
             "consecutive_violations": scattered.consecutive_violations,
+            "age_guard_interventions": sum(1 for slot in scattered.slots if slot.age_guard_applied),
+            "ood_baseline_hash": estimated.ood_baseline_hash,
             "ranked_slots": list(archive_entry.ranked_slots),
             "excluded_summaries": list(archive_entry.excluded_summaries),
             "degraded_mode": archive_entry.degraded_mode,

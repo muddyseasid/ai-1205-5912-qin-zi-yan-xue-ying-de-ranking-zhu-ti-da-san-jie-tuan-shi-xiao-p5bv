@@ -1,9 +1,10 @@
-"""Service facade for M3 subject scatter guard with config_hash cache invalidation."""
+"""Service facade for M3 subject quota scatter guard with config_hash cache invalidation."""
 
 from __future__ import annotations
 
 from typing import Any
 
+from study_camp_rank.camp_profile_encoder.contracts import ParentSessionContext
 from study_camp_rank.cutoff_boost_timer.contracts import CutoffBoostBatch
 from study_camp_rank.group_seat_conserver.contracts import SubjectQuotaPlan
 from study_camp_rank.subject_scatter_guard.contracts import (
@@ -23,7 +24,7 @@ class SubjectScatterGuardService:
     ) -> None:
         self._config = config or ScatterGuardConfig()
         self._config_hash = config_hash
-        self._slate_cache: dict[tuple[str, tuple[tuple[str, float, int], ...], int], ScatteredSlateResult] = {}
+        self._slate_cache: dict[tuple[Any, ...], ScatteredSlateResult] = {}
 
     @property
     def config_hash(self) -> str:
@@ -56,13 +57,22 @@ class SubjectScatterGuardService:
         self,
         cutoff_batch: CutoffBoostBatch,
         quota_plan: SubjectQuotaPlan,
+        session: ParentSessionContext | None = None,
     ) -> ScatteredSlateResult:
         """Scatter eligible camps using current config_hash and quota plan."""
+        preferred_age_band = session.preferred_age_band if session is not None else None
+        baseline_hash = getattr(cutoff_batch, "ood_baseline_hash", "") or ""
         signature = tuple(
             (c.camp_id, round(c.boosted_score, 5), c.estimated.profile.remaining_seats)
             for c in cutoff_batch.eligible_items
         )
-        cache_key = (self._config_hash, signature, quota_plan.target_allocated_total)
+        cache_key = (
+            self._config_hash,
+            baseline_hash,
+            preferred_age_band or "",
+            signature,
+            quota_plan.target_allocated_total,
+        )
         cached = self._slate_cache.get(cache_key)
         if cached is not None:
             return ScatteredSlateResult(
@@ -82,6 +92,8 @@ class SubjectScatterGuardService:
             config=self._config,
             config_hash=self._config_hash,
             cache_hit=False,
+            session=session,
+            preferred_age_band=preferred_age_band,
         )
         self._slate_cache[cache_key] = result
         return result

@@ -34,7 +34,8 @@
 | 空集与零正样本安全评测 | 空列表与脏数据防御：空列表、`None`、`NaN`/`Inf`、负余位、倒挂起止时间返回受控降级批次与结构化诊断 | 不抛未捕获异常 | `src/study_camp_rank/camp_profile_encoder/camp_parser.py:110` | `tests/test_camp_profile_encoder.py::TestCampProfileEncoder::test_empty_and_none_list_guard` |
 | 置信度校准与分布外拒识 | 温度缩放校准与 OOD 拒识：基于价格、质量与年龄段偏移 Z 分数识别分布外异常营地 | 回落到保守先验分并限制提权幅度 | `src/study_camp_rank/parent_click_estimator/click_group_scorer.py:73` | `tests/test_parent_click_estimator.py::TestParentClickEstimator::test_ood_rejection_and_temperature_clamping` |
 | 多路异构分数融合与位置纠偏 | IPS 曝光位置纠偏与倾向度下界截断：`propensity = max(p(pos) | min_propensity_clip)` 并辅以 SNIPS 归一，避免深位候选权重方差爆炸 | `src/study_camp_rank/parent_click_estimator/click_group_scorer.py:32` | `tests/test_parent_click_estimator.py::TestParentClickEstimator::test_ips_position_debiasing_clip_prevents_explosion` |
-| 版本与参数变更缓存自动失效 | 边界输入与退化状态处理（版本与参数变更缓存自动失效） | 策略 `config_hash` 跨模块广播与失效：M6 发版/回滚/熔断后即时向 M3(`subject_scatter_guard`)、M4(`cutoff_boost_timer`)、M7(`camp_rank_archive`) 广播新哈希并清空旧缓存 | `src/study_camp_rank/camp_strategy_store/service.py:32` | `tests/test_camp_strategy_store.py::TestCampStrategyStore::test_publish_broadcasts_new_config_hash_to_three_modules` |
+| 版本与参数变更缓存自动失效 | 边界输入与退化状态处理（版本与参数变更缓存自动失效） | 策略 `config_hash` 跨模块广播与失效：M6 发版/回滚/熔断后即时向 M3(`subject_scatter_guard`)、M4(`cutoff_boost_timer`)、M7(`camp_rank_archive`) 广播新哈希并清空旧缓存；价格/质量基线另以 `ood_baseline_hash` 进入 M4/M3 缓存键，规则更新后旧基线异常分不复用 | `src/study_camp_rank/camp_strategy_store/service.py:32` | `tests/test_camp_strategy_store.py::TestCampStrategyStore::test_publish_broadcasts_new_config_hash_to_three_modules` |
+| 适龄保护与主题别名一致性 | 单孩选营时打散加分不得扭曲适龄排序：跨档营不能仅靠 `age_band_diversity_bonus` 反超同龄营；家长中文主题别名在精排与配额中必须归一到同一规范主题 | M3 贪心选位增加适龄保护闸（核心分 `boosted_score - 窗口惩罚` 对比，加分翻转即改选同龄头）；M1 会话编码与营地编码共用策略别名表；师资评分以归一化分融入 M2 效用 | `src/study_camp_rank/subject_scatter_guard/subject_scatter.py` `src/study_camp_rank/camp_profile_encoder/service.py` | `tests/test_ranking_adjustment.py` |
 
 ## 4. 核心不变式与一致性约束
 

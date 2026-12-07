@@ -24,7 +24,7 @@ class CutoffBoostTimerService:
     ) -> None:
         self._config = config or CutoffTimerConfig()
         self._config_hash = config_hash
-        self._boost_cache: dict[tuple[str, int, str, int, int], CutoffBoostedCamp] = {}
+        self._boost_cache: dict[tuple[str, int, str, str, int, int], CutoffBoostedCamp] = {}
 
     @property
     def config_hash(self) -> str:
@@ -63,6 +63,7 @@ class CutoffBoostTimerService:
         session: ParentSessionContext,
     ) -> CutoffBoostBatch:
         """Evaluate cutoff windows and sort active candidates by boosted_score."""
+        baseline_hash = getattr(estimate_batch, "ood_baseline_hash", "") or ""
         if not estimate_batch.items:
             return CutoffBoostBatch(
                 eligible_items=(),
@@ -72,6 +73,7 @@ class CutoffBoostTimerService:
                 cache_misses=0,
                 degraded_mode=True,
                 degraded_reason=estimate_batch.degraded_reason or "no_estimated_candidates",
+                ood_baseline_hash=baseline_hash,
             )
 
         eligible: list[CutoffBoostedCamp] = []
@@ -85,6 +87,7 @@ class CutoffBoostTimerService:
                 item.profile.camp_id,
                 now_key,
                 self._config_hash,
+                baseline_hash,
                 item.profile.remaining_seats,
                 item.profile.enrolled_count,
             )
@@ -119,4 +122,5 @@ class CutoffBoostTimerService:
             cache_misses=misses,
             degraded_mode=degraded,
             degraded_reason="all_camps_expired_or_sold_out" if degraded else "",
+            ood_baseline_hash=baseline_hash,
         )

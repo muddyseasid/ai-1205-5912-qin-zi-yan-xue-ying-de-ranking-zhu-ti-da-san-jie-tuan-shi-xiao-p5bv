@@ -8,6 +8,7 @@
     "position_decay_gamma": 0.82,
     "ctr_weight": 0.48,
     "group_cvr_weight": 0.52,
+    "instructor_rating_weight": 0.1,
     "ood_z_threshold": 3.2,
     "ood_prior_score": 0.18
   },
